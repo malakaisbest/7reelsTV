@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="460dp"
+    android:layout_height="wrap_content"
+    android:background="#0A0E17"
+    android:padding="24dp"
+    android:orientation="vertical">
+
+    <!-- Header with Badge Icon -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_tv_button_amber"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="UPDATE"
+            android:textColor="#F59E0B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/textUpdateTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:text="New Version Available!"
+            android:textColor="@color/white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/textUpdateVersionInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Version v1.2.0 is now available."
+        android:textColor="@color/brand_emerald_light"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/textUpdateChangelogLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="What's New in this Release:"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <!-- Scrollable Release Notes -->
+    <ScrollView
+        android:id="@+id/scrollReleaseNotes"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:layout_marginTop="6dp"
+        android:background="#111827"
+        android:padding="10dp">
+
+        <TextView
+            android:id="@+id/textUpdateReleaseNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#D1D5DB"
+            android:textSize="11sp"
+            android:lineSpacingExtra="2dp" />
+    </ScrollView>
+
+    <TextView
+        android:id="@+id/textUpdateTip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="You can ignore this update. It won't popup again until the next release, or you can update anytime via the '!' button near Exit."
+        android:textColor="@color/text_secondary"
+        android:textSize="10.5sp" />
+
+    <!-- Buttons Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnUpdateIgnore"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="14dp"
+            android:text="✕ Later / Ignore"
+            android:textColor="#9CA3AF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnUpdateDownload"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="18dp"
+            android:text="⬇️ Update Now (APK)"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+</LinearLayout>

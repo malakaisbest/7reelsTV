@@ -1,6 +1,7 @@
 package com.malakaonline.tv7reals
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -69,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNativeSearch: Button
     private lateinit var btnModeSettings: Button
     private lateinit var btnNativeExit: Button
+    private lateinit var btnUpdateBadge: Button
+    private lateinit var btnDetailsUpdateBadge: Button
+    private var latestUpdateInfo: AppUpdateInfo? = null
 
     // Movie Details Screen Views
     private lateinit var detailsBackdrop: ImageView
@@ -185,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         initNativeTvViews()
         setupBackPressHandler()
         setupWebView()
+        checkForAppUpdates(isManual = false)
 
         val savedMode = AppPreferences.getAppMode(this)
         if (savedMode == null) {
@@ -212,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         btnNativeSearch = findViewById(R.id.btnNativeSearch)
         btnModeSettings = findViewById(R.id.btnModeSettings)
         btnNativeExit = findViewById(R.id.btnNativeExit)
+        btnUpdateBadge = findViewById(R.id.btnUpdateBadge)
 
         // 2. Movie Details Screen Views
         detailsBackdrop = findViewById(R.id.detailsBackdrop)
@@ -223,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         detailsOverview = findViewById(R.id.detailsOverview)
         btnDetailsBack = findViewById(R.id.btnDetailsBack)
         btnDetailsExit = findViewById(R.id.btnDetailsExit)
+        btnDetailsUpdateBadge = findViewById(R.id.btnDetailsUpdateBadge)
         recyclerServers = findViewById(R.id.recyclerServers)
         layoutTvEpisodes = findViewById(R.id.layoutTvEpisodes)
         layoutMovieExtras = findViewById(R.id.layoutMovieExtras)
@@ -244,6 +251,8 @@ class MainActivity : AppCompatActivity() {
         btnNativeExit.setOnClickListener { finish() }
         btnDetailsExit.setOnClickListener { finish() }
         btnDetailsBack.setOnClickListener { closeMovieDetails() }
+        btnUpdateBadge.setOnClickListener { showUpdateDialog(latestUpdateInfo, isManualClick = true) }
+        btnDetailsUpdateBadge.setOnClickListener { showUpdateDialog(latestUpdateInfo, isManualClick = true) }
 
         // Hero Button opens Movie Details & Server List (No auto play)
         btnHeroWatch.setOnClickListener {
@@ -695,6 +704,104 @@ class MainActivity : AppCompatActivity() {
             }
             webView.requestFocus()
         }
+    }
+
+    private fun checkForAppUpdates(isManual: Boolean = false) {
+        lifecycleScope.launch {
+            val update = UpdateManager.checkLatestUpdate(this@MainActivity)
+            latestUpdateInfo = update
+
+            if (update != null && update.isNewer) {
+                // Show '!' badge near Exit buttons
+                btnUpdateBadge.visibility = View.VISIBLE
+                btnDetailsUpdateBadge.visibility = View.VISIBLE
+                btnModeSettings.nextFocusRightId = R.id.btnUpdateBadge
+                btnNativeExit.nextFocusLeftId = R.id.btnUpdateBadge
+                btnDetailsBack.nextFocusRightId = R.id.btnDetailsUpdateBadge
+                btnDetailsExit.nextFocusLeftId = R.id.btnDetailsUpdateBadge
+
+                val ignoredVersion = AppPreferences.getIgnoredUpdateVersion(this@MainActivity)
+                val isIgnored = ignoredVersion != null && !UpdateManager.isVersionNewer(update.latestVersion, ignoredVersion)
+
+                if (!isIgnored || isManual) {
+                    showUpdateDialog(update, isManualClick = isManual)
+                }
+            } else {
+                btnUpdateBadge.visibility = View.GONE
+                btnDetailsUpdateBadge.visibility = View.GONE
+                btnModeSettings.nextFocusRightId = R.id.btnNativeExit
+                btnNativeExit.nextFocusLeftId = R.id.btnModeSettings
+                btnDetailsBack.nextFocusRightId = R.id.btnDetailsExit
+                btnDetailsExit.nextFocusLeftId = R.id.btnDetailsBack
+
+                if (isManual) {
+                    val currentVer = try {
+                        packageManager.getPackageInfo(packageName, 0).versionName
+                    } catch (e: Exception) { "1.0.0" }
+                    Toast.makeText(this@MainActivity, "✓ You're up to date! (v$currentVer)", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(updateInfo: AppUpdateInfo?, isManualClick: Boolean = false) {
+        if (updateInfo == null) {
+            Toast.makeText(this, "Checking for latest updates...", Toast.LENGTH_SHORT).show()
+            checkForAppUpdates(isManual = true)
+            return
+        }
+
+        if (!updateInfo.isNewer && isManualClick) {
+            val currentVer = try {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            } catch (e: Exception) { "1.0.0" }
+            Toast.makeText(this, "✓ You have the latest version (v$currentVer)", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_update_available, null)
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        val textTitle = dialogView.findViewById<TextView>(R.id.textUpdateTitle)
+        val textVersionInfo = dialogView.findViewById<TextView>(R.id.textUpdateVersionInfo)
+        val textReleaseNotes = dialogView.findViewById<TextView>(R.id.textUpdateReleaseNotes)
+        val btnIgnore = dialogView.findViewById<Button>(R.id.btnUpdateIgnore)
+        val btnDownload = dialogView.findViewById<Button>(R.id.btnUpdateDownload)
+
+        val currentVer = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) { "1.0.0" }
+
+        textTitle.text = updateInfo.releaseTitle.ifEmpty { "New Update Available!" }
+        textVersionInfo.text = "Version v${updateInfo.latestVersion} is now available (Current: v$currentVer)."
+        textReleaseNotes.text = updateInfo.releaseNotes.ifEmpty { "• Performance optimizations and bug fixes." }
+
+        btnIgnore.setOnClickListener {
+            AppPreferences.setIgnoredUpdateVersion(this, updateInfo.latestVersion)
+            dialog.dismiss()
+            Toast.makeText(this, "Update ignored. You can update anytime from the '!' button.", Toast.LENGTH_SHORT).show()
+        }
+
+        btnDownload.setOnClickListener {
+            dialog.dismiss()
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.downloadUrl))
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Opening GitHub release...", Toast.LENGTH_SHORT).show()
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.htmlUrl))
+                try {
+                    startActivity(fallbackIntent)
+                } catch (e2: Exception) {
+                    Toast.makeText(this, "Could not open browser. Please visit GitHub.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        dialog.show()
+        btnDownload.requestFocus()
     }
 
     fun showModeSelectionDialog(isFirstRun: Boolean) {

@@ -310,13 +310,32 @@
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:nextFocusLeft="@+id/btnNativeSearch"
-                android:nextFocusRight="@+id/btnNativeExit"
+                android:nextFocusRight="@+id/btnUpdateBadge"
                 android:nextFocusDown="@+id/btnHeroWatch"
                 android:paddingHorizontal="14dp"
                 android:text="⚙️ Mode"
                 android:textColor="@color/white"
                 android:textSize="11sp"
                 android:textStyle="bold" />
+
+            <!-- Update Alert Badge (!) near Exit -->
+            <Button
+                android:id="@+id/btnUpdateBadge"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_tv_button_amber"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusLeft="@+id/btnModeSettings"
+                android:nextFocusRight="@+id/btnNativeExit"
+                android:nextFocusDown="@+id/btnHeroWatch"
+                android:padding="0dp"
+                android:text="!"
+                android:textColor="#F59E0B"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <!-- Exit Button -->
             <Button
@@ -400,6 +419,24 @@
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
+
+                <!-- Details Update Alert Badge (!) -->
+                <Button
+                    android:id="@+id/btnDetailsUpdateBadge"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_tv_button_amber"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:nextFocusLeft="@+id/btnDetailsBack"
+                    android:nextFocusRight="@+id/btnDetailsExit"
+                    android:padding="0dp"
+                    android:text="!"
+                    android:textColor="#F59E0B"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
                 <Button
                     android:id="@+id/btnDetailsExit"
@@ -504,6 +541,43 @@
                                 android:maxLines="2"
                                 android:ellipsize="end" />
 
+                            <!-- Watch Action Row directly below Genres -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <Button
+                                    android:id="@+id/btnPlayNow"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="36dp"
+                                    android:background="@drawable/bg_tv_button"
+                                    android:focusable="true"
+                                    android:focusableInTouchMode="true"
+                                    android:nextFocusUp="@+id/btnDetailsBack"
+                                    android:nextFocusDown="@+id/recyclerCast"
+                                    android:nextFocusRight="@+id/recyclerServers"
+                                    android:paddingHorizontal="20dp"
+                                    android:text="▶ Watch Movie"
+                                    android:textColor="@color/white"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvPlayStatus"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:layout_marginStart="10dp"
+                                    android:textColor="@color/brand_emerald_light"
+                                    android:textSize="11sp"
+                                    android:maxLines="1"
+                                    android:ellipsize="end" />
+
+                            </LinearLayout>
+
                         </LinearLayout>
 
                     </LinearLayout>
@@ -513,48 +587,12 @@
                         android:id="@+id/detailsOverview"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
                         android:textColor="#D1D5DB"
                         android:textSize="11.5sp"
                         android:lineSpacingExtra="2dp"
-                        android:maxLines="5"
+                        android:maxLines="4"
                         android:ellipsize="end" />
-
-                    <!-- Watch Action Row directly after the description -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/btnPlayNow"
-                            android:layout_width="wrap_content"
-                            android:layout_height="38dp"
-                            android:background="@drawable/bg_tv_button"
-                            android:focusable="true"
-                            android:focusableInTouchMode="true"
-                            android:nextFocusDown="@+id/recyclerCast"
-                            android:nextFocusRight="@+id/recyclerServers"
-                            android:paddingHorizontal="22dp"
-                            android:text="▶ Watch Movie"
-                            android:textColor="@color/white"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvPlayStatus"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="12dp"
-                            android:textColor="@color/brand_emerald_light"
-                            android:textSize="11sp"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                    </LinearLayout>
 
                 </LinearLayout>
 
