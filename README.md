@@ -47,11 +47,11 @@ For detailed step-by-step instructions, see [INSTALLATION.md](INSTALLATION.md).
 
 ### Quick Install via ADB (Raspberry Pi 4 / Android TV):
 
-1. Download `7ReelsTV-v1.1.0.apk` from [Releases](https://github.com/malakaisbest/7reelsTV/releases).
+1. Download `7ReelsTV-v1.2.0.apk` from [Releases](https://github.com/malakaisbest/7reelsTV/releases).
 2. Connect to your TV over Wi-Fi:
    ```bash
    adb connect <TV_IP_ADDRESS>:5555
-   adb install -r 7ReelsTV-v1.1.0.apk
+   adb install -r 7ReelsTV-v1.2.0.apk
    ```
 
 ---
