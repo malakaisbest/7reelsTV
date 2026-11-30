@@ -855,27 +855,43 @@ class MainActivity : AppCompatActivity() {
         )
         recyclerResults.adapter = searchAdapter
 
-        fun performSearch() {
+        val debounceHandler = Handler(Looper.getMainLooper())
+        var searchRunnable: Runnable? = null
+
+        fun performSearch(isTyping: Boolean = false) {
             val q = editQuery.text.toString().trim()
-            if (q.isEmpty()) return
+            if (q.length < 2) {
+                searchProgress.visibility = View.GONE
+                textStatus.text = "Type a movie or show name to see instant suggestions..."
+                textStatus.visibility = View.VISIBLE
+                recyclerResults.visibility = View.GONE
+                searchAdapter.updateItems(emptyList())
+                return
+            }
 
             searchProgress.visibility = View.VISIBLE
-            textStatus.visibility = View.GONE
-            recyclerResults.visibility = View.GONE
+            if (!isTyping) {
+                textStatus.visibility = View.GONE
+            }
 
             lifecycleScope.launch {
                 try {
                     val results = MovieRepository.searchMulti(q)
                     searchProgress.visibility = View.GONE
+                    if (editQuery.text.toString().trim() != q) return@launch
+
                     if (results.isEmpty()) {
-                        textStatus.text = "No results found for \"$q\""
+                        textStatus.text = "No suggestions found for \"$q\""
                         textStatus.visibility = View.VISIBLE
                         recyclerResults.visibility = View.GONE
+                        searchAdapter.updateItems(emptyList())
                     } else {
                         textStatus.visibility = View.GONE
                         searchAdapter.updateItems(results)
                         recyclerResults.visibility = View.VISIBLE
-                        recyclerResults.requestFocus()
+                        if (!isTyping) {
+                            recyclerResults.requestFocus()
+                        }
                     }
                 } catch (e: Exception) {
                     searchProgress.visibility = View.GONE
@@ -885,19 +901,40 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnSearch.setOnClickListener { performSearch() }
+        editQuery.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchRunnable?.let { debounceHandler.removeCallbacks(it) }
+                searchRunnable = Runnable { performSearch(isTyping = true) }
+                debounceHandler.postDelayed(searchRunnable!!, 320L)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+
+        editQuery.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (recyclerResults.visibility == View.VISIBLE && searchAdapter.itemCount > 0) {
+                    recyclerResults.requestFocus()
+                    return@setOnKeyListener true
+                }
+            }
+            false
+        }
+
+        btnSearch.setOnClickListener { performSearch(isTyping = false) }
         btnClose.setOnClickListener { dialog.dismiss() }
 
         editQuery.setOnEditorActionListener { _, actionId, event ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             ) {
-                performSearch()
+                performSearch(isTyping = false)
                 true
             } else false
         }
 
         dialog.setOnDismissListener {
+            searchRunnable?.let { debounceHandler.removeCallbacks(it) }
             if (currentAppMode == AppPreferences.MODE_NATIVE && browseContainer.visibility == View.VISIBLE) {
                 startAutoRotateTimer()
             }

@@ -1,6 +1,8 @@
 package com.malakaonline.tv7reals
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,14 +19,24 @@ object MovieRepository {
 
     private const val BASE_URL = "https://7reels.cc/api/tmdb"
 
-    suspend fun getTrendingMovies(): List<MovieItem> = withContext(Dispatchers.IO) {
-        val url = "$BASE_URL/trending/movie/week?language=en-US&include_adult=false"
-        fetchItems(url, "movie")
+    suspend fun getTrendingMovies(pages: Int = 3): List<MovieItem> = withContext(Dispatchers.IO) {
+        val jobs = (1..pages).map { p ->
+            async {
+                val url = "$BASE_URL/trending/movie/week?language=en-US&include_adult=false&page=$p"
+                fetchItems(url, "movie")
+            }
+        }
+        jobs.awaitAll().flatten()
     }
 
-    suspend fun getTrendingTv(): List<MovieItem> = withContext(Dispatchers.IO) {
-        val url = "$BASE_URL/trending/tv/week?language=en-US&include_adult=false"
-        fetchItems(url, "tv")
+    suspend fun getTrendingTv(pages: Int = 3): List<MovieItem> = withContext(Dispatchers.IO) {
+        val jobs = (1..pages).map { p ->
+            async {
+                val url = "$BASE_URL/trending/tv/week?language=en-US&include_adult=false&page=$p"
+                fetchItems(url, "tv")
+            }
+        }
+        jobs.awaitAll().flatten()
     }
 
     suspend fun searchMulti(query: String): List<MovieItem> = withContext(Dispatchers.IO) {

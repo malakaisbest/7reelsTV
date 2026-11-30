@@ -67,7 +67,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="Type title and press Search"
+            android:text="Type a movie or show name to see instant suggestions..."
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
 
