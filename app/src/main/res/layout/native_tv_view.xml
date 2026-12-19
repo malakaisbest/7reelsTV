@@ -293,10 +293,28 @@
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:nextFocusDown="@+id/btnHeroWatch"
-                android:nextFocusRight="@+id/btnModeSettings"
+                android:nextFocusRight="@+id/btnTvRemote"
                 android:paddingHorizontal="14dp"
                 android:text="🔍 Search"
                 android:textColor="@color/white"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <!-- Phone Remote / QR Cast Button -->
+            <Button
+                android:id="@+id/btnTvRemote"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_tv_button"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusLeft="@+id/btnNativeSearch"
+                android:nextFocusRight="@+id/btnModeSettings"
+                android:nextFocusDown="@+id/btnHeroWatch"
+                android:paddingHorizontal="14dp"
+                android:text="📱 Remote"
+                android:textColor="@color/brand_emerald_light"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -309,7 +327,7 @@
                 android:background="@drawable/bg_tv_button"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
-                android:nextFocusLeft="@+id/btnNativeSearch"
+                android:nextFocusLeft="@+id/btnTvRemote"
                 android:nextFocusRight="@+id/btnUpdateBadge"
                 android:nextFocusDown="@+id/btnHeroWatch"
                 android:paddingHorizontal="14dp"

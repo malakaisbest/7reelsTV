@@ -34,6 +34,11 @@ A lightweight, dedicated kiosk web browser application designed specifically for
   - **D-Pad Left / Right (◄ / ►):** Instant 10-second Seek backward / forward with on-screen HUD.
   - **Remote Back Button:** Exits virtual cursor mode instantly without closing playback.
   - **Virtual Mouse Cursor:** Long-press OK or press MENU to toggle virtual cursor anytime.
+- **Phone Companion Remote & QR Web Remote (Wi-Fi):**
+  - **Portrait Mobile Remote:** Opening the app on a phone defaults to a portrait remote with instant live search, **📺 Open on TV / ▶ Play** casting, Playback, Volume, Subtitles (CC), and D-Pad controls (with a **🎬 Watch** button to switch to full landscape streaming on phone).
+  - **QR Code Web Remote:** Scan the QR code from the TV's **📱 Remote** or Search dialog to control the TV from any phone browser with no app required.
+  - **Live "Now Playing on TV" Sync:** Automatically shows what's currently playing on the TV with poster and progress bar when you open the remote.
+  - **Single-Device Session Lock & TV Master Toggle:** Locks TV control to one connected phone at a time, automatically unlocks on disconnect, and lets you enable/disable remote access right from the TV.
 - **Three-Tier Ad & Popup Blocking:**
   - Silently drops all `window.open()` and `target="_blank"` popups.
   - Enforces domain locking to trusted CDN/video hosts, blocking rogue redirects.
@@ -47,11 +52,11 @@ For detailed step-by-step instructions, see [INSTALLATION.md](INSTALLATION.md).
 
 ### Quick Install via ADB (Raspberry Pi 4 / Android TV):
 
-1. Download `7ReelsTV-v1.2.0.apk` from [Releases](https://github.com/malakaisbest/7reelsTV/releases).
+1. Download `7ReelsTV-v1.3.0.apk` from [Releases](https://github.com/malakaisbest/7reelsTV/releases).
 2. Connect to your TV over Wi-Fi:
    ```bash
    adb connect <TV_IP_ADDRESS>:5555
-   adb install -r 7ReelsTV-v1.2.0.apk
+   adb install -r 7ReelsTV-v1.3.0.apk
    ```
 
 ---

@@ -1,8 +1,12 @@
 package com.malakaonline.tv7reals
 
 import android.annotation.SuppressLint
+import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -68,11 +72,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerRightTv: RecyclerView
     private lateinit var nativeLoading: ProgressBar
     private lateinit var btnNativeSearch: Button
+    private lateinit var btnTvRemote: Button
     private lateinit var btnModeSettings: Button
     private lateinit var btnNativeExit: Button
     private lateinit var btnUpdateBadge: Button
     private lateinit var btnDetailsUpdateBadge: Button
     private var latestUpdateInfo: AppUpdateInfo? = null
+    private var tvRemoteServer: TvRemoteServer? = null
 
     // Movie Details Screen Views
     private lateinit var detailsBackdrop: ImageView
@@ -171,6 +177,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "7ReelsTV"
         private const val TARGET_URL = "https://7reels.cc"
+        const val EXTRA_STAY_IN_LANDSCAPE = "extra_stay_in_landscape"
 
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
@@ -178,6 +185,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // On mobile phones, open directly in portrait Remote mode by default
+        // unless the user explicitly requested the horizontal watch view.
+        if (!isAndroidTvDevice() && !intent.getBooleanExtra(EXTRA_STAY_IN_LANDSCAPE, false)) {
+            startActivity(Intent(this, RemoteActivity::class.java))
+            finish()
+            return
+        }
+
         hideSystemBars()
         setContentView(R.layout.activity_main)
 
@@ -189,6 +205,9 @@ class MainActivity : AppCompatActivity() {
         initNativeTvViews()
         setupBackPressHandler()
         setupWebView()
+        if (AppPreferences.isRemoteServerEnabled(this)) {
+            startTvRemoteServer()
+        }
         checkForAppUpdates(isManual = false)
 
         val savedMode = AppPreferences.getAppMode(this)
@@ -215,6 +234,7 @@ class MainActivity : AppCompatActivity() {
         recyclerRightTv = findViewById(R.id.recyclerRightTv)
         nativeLoading = findViewById(R.id.nativeLoading)
         btnNativeSearch = findViewById(R.id.btnNativeSearch)
+        btnTvRemote = findViewById(R.id.btnTvRemote)
         btnModeSettings = findViewById(R.id.btnModeSettings)
         btnNativeExit = findViewById(R.id.btnNativeExit)
         btnUpdateBadge = findViewById(R.id.btnUpdateBadge)
@@ -247,6 +267,7 @@ class MainActivity : AppCompatActivity() {
 
         // Header Actions
         btnNativeSearch.setOnClickListener { showSearchDialog() }
+        btnTvRemote.setOnClickListener { onRemoteButtonClicked() }
         btnModeSettings.setOnClickListener { showModeSelectionDialog(isFirstRun = false) }
         btnNativeExit.setOnClickListener { finish() }
         btnDetailsExit.setOnClickListener { finish() }
@@ -804,6 +825,236 @@ class MainActivity : AppCompatActivity() {
         btnDownload.requestFocus()
     }
 
+    private fun isAndroidTvDevice(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    }
+
+    private fun startTvRemoteServer() {
+        tvRemoteServer?.stop()
+        tvRemoteServer = TvRemoteServer(this, object : TvRemoteListener {
+            override fun onRemoteOpenMovie(movie: MovieItem, autoPlay: Boolean) {
+                runOnUiThread {
+                    if (isWatchingFromNative) {
+                        saveCurrentEstimatedProgress()
+                        playbackProgressHandler.removeCallbacks(playbackProgressRunnable)
+                        isWatchingFromNative = false
+                        cursorLayout.toggleCursorMode(false)
+                        webView.stopLoading()
+                        webView.loadUrl("about:blank")
+                        webView.visibility = View.GONE
+                        nativeTvContainer.visibility = View.VISIBLE
+                    }
+                    if (currentAppMode != AppPreferences.MODE_NATIVE) {
+                        switchAppMode(AppPreferences.MODE_NATIVE)
+                    }
+                    openMovieDetails(movie)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "📱 Received from phone: ${movie.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (autoPlay) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            playCurrentSelection()
+                        }, 450L)
+                    }
+                }
+            }
+
+            override fun onRemoteControlAction(action: String) {
+                runOnUiThread {
+                    handleRemoteControlAction(action)
+                }
+            }
+
+            override fun onRemoteStatusRequest(): org.json.JSONObject {
+                val movie = currentDetailMovie
+                val state = when {
+                    isWatchingFromNative || customView != null -> "playing"
+                    ::detailsContainer.isInitialized && detailsContainer.visibility == View.VISIBLE && movie != null -> "details"
+                    else -> "browse"
+                }
+                val livePos = if (isWatchingFromNative && !isPlayerPaused && playbackStartWallTime > 0L) {
+                    val elapsed = ((System.currentTimeMillis() - playbackStartWallTime) / 1000L).coerceAtLeast(0L)
+                    currentEstimatedPosition + elapsed
+                } else {
+                    currentEstimatedPosition
+                }
+                return org.json.JSONObject().apply {
+                    put("state", state)
+                    put("title", movie?.title ?: "")
+                    put("mediaType", movie?.mediaType ?: "movie")
+                    put("season", selectedSeasonNum)
+                    put("episode", selectedEpisodeNum)
+                    put("posterUrl", movie?.getPosterUrl() ?: "")
+                    put("serverName", selectedServer.name)
+                    put("positionSeconds", livePos)
+                    put("durationSeconds", estimatedDuration)
+                }
+            }
+        })
+        tvRemoteServer?.start()
+    }
+
+    private fun handleRemoteControlAction(action: String) {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        when (action) {
+            "play_pause" -> {
+                if (isWatchingFromNative || customView != null) {
+                    cursorLayout.dispatchCenterClick()
+                    webView.evaluateJavascript("window.__7reels_toggle_play && window.__7reels_toggle_play();", null)
+                } else {
+                    dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_CENTER)
+                }
+            }
+            "seek_back" -> {
+                if (isWatchingFromNative || customView != null) {
+                    webView.evaluateJavascript("window.__7reels_seek && window.__7reels_seek(-10);", null)
+                    saveCurrentEstimatedProgress()
+                    currentEstimatedPosition = (currentEstimatedPosition - 10L).coerceAtLeast(0L)
+                    playbackStartWallTime = System.currentTimeMillis()
+                    handleWatchProgress(currentEstimatedPosition, estimatedDuration)
+                    Toast.makeText(this, "⏪ -10s", Toast.LENGTH_SHORT).show()
+                }
+            }
+            "seek_fwd" -> {
+                if (isWatchingFromNative || customView != null) {
+                    webView.evaluateJavascript("window.__7reels_seek && window.__7reels_seek(10);", null)
+                    saveCurrentEstimatedProgress()
+                    currentEstimatedPosition = currentEstimatedPosition + 10L
+                    playbackStartWallTime = System.currentTimeMillis()
+                    handleWatchProgress(currentEstimatedPosition, estimatedDuration)
+                    Toast.makeText(this, "⏩ +10s", Toast.LENGTH_SHORT).show()
+                }
+            }
+            "subtitles" -> toggleSubtitlesAction()
+            "vol_up" -> audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            "vol_down" -> audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            "vol_mute" -> audioManager?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+            "back" -> onBackPressedDispatcher.onBackPressed()
+            "home" -> {
+                if (isWatchingFromNative) {
+                    saveCurrentEstimatedProgress()
+                    playbackProgressHandler.removeCallbacks(playbackProgressRunnable)
+                    isWatchingFromNative = false
+                    cursorLayout.toggleCursorMode(false)
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.visibility = View.GONE
+                    nativeTvContainer.visibility = View.VISIBLE
+                }
+                if (detailsContainer.visibility == View.VISIBLE) {
+                    closeMovieDetails()
+                }
+            }
+            "dpad_up" -> dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_UP)
+            "dpad_down" -> dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            "dpad_left" -> dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            "dpad_right" -> dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            "dpad_ok" -> dispatchSyntheticKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+    }
+
+    private fun dispatchSyntheticKey(keyCode: Int) {
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    private fun onRemoteButtonClicked() {
+        if (!isAndroidTvDevice()) {
+            startActivity(Intent(this, RemoteActivity::class.java))
+        } else {
+            showQrRemoteDialog()
+        }
+    }
+
+    private fun showQrRemoteDialog() {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_qr_remote, null)
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        val imgQr = dialogView.findViewById<ImageView>(R.id.imgRemoteQr)
+        val textUrl = dialogView.findViewById<TextView>(R.id.textRemoteUrl)
+        val textLockStatus = dialogView.findViewById<TextView>(R.id.textRemoteLockStatus)
+        val btnToggleRemote = dialogView.findViewById<Button>(R.id.btnToggleRemoteServer)
+        val btnKickClient = dialogView.findViewById<Button>(R.id.btnKickRemoteClient)
+        val btnClose = dialogView.findViewById<Button>(R.id.btnQrClose)
+        val btnLaunchPhone = dialogView.findViewById<Button>(R.id.btnLaunchPhoneRemote)
+
+        fun refreshDialogUi() {
+            val enabled = AppPreferences.isRemoteServerEnabled(this)
+            if (enabled) {
+                if (tvRemoteServer == null) startTvRemoteServer()
+                btnToggleRemote.text = "🟢 Remote Access: ON"
+                btnToggleRemote.setTextColor(0xFF34D399.toInt())
+                val remoteUrl = tvRemoteServer?.getRemoteUrl()
+                if (remoteUrl != null) {
+                    textUrl.text = remoteUrl
+                    val bmp = QrCodeUtil.generateQrBitmap(remoteUrl, 480)
+                    if (bmp != null) {
+                        imgQr.setImageBitmap(bmp)
+                        imgQr.alpha = 1.0f
+                    }
+                } else {
+                    textUrl.text = "Connect TV to Wi-Fi to enable Remote"
+                }
+                val lockedBy = tvRemoteServer?.getLockedClientName()
+                if (!lockedBy.isNullOrEmpty()) {
+                    textLockStatus.text = "🔒 Connected & locked to: $lockedBy"
+                    textLockStatus.setTextColor(0xFFFBBF24.toInt())
+                    btnKickClient.visibility = View.VISIBLE
+                } else {
+                    textLockStatus.text = "🔓 Ready (1 mobile device can connect)"
+                    textLockStatus.setTextColor(0xFF9CA3AF.toInt())
+                    btnKickClient.visibility = View.GONE
+                }
+            } else {
+                tvRemoteServer?.stop()
+                tvRemoteServer = null
+                btnToggleRemote.text = "🔴 Remote Access: OFF"
+                btnToggleRemote.setTextColor(0xFFF87171.toInt())
+                textUrl.text = "Remote connection disabled on this TV"
+                textLockStatus.text = "🚫 No phone can connect while OFF"
+                textLockStatus.setTextColor(0xFFF87171.toInt())
+                imgQr.alpha = 0.25f
+                btnKickClient.visibility = View.GONE
+            }
+        }
+
+        refreshDialogUi()
+
+        btnToggleRemote.setOnClickListener {
+            val nextEnabled = !AppPreferences.isRemoteServerEnabled(this)
+            AppPreferences.setRemoteServerEnabled(this, nextEnabled)
+            if (nextEnabled) {
+                startTvRemoteServer()
+                Toast.makeText(this, "🟢 Phone Remote Enabled", Toast.LENGTH_SHORT).show()
+            } else {
+                tvRemoteServer?.stop()
+                tvRemoteServer = null
+                Toast.makeText(this, "🔴 Phone Remote Disabled", Toast.LENGTH_SHORT).show()
+            }
+            Handler(Looper.getMainLooper()).postDelayed({ refreshDialogUi() }, 250L)
+        }
+
+        btnKickClient.setOnClickListener {
+            tvRemoteServer?.clearAllLocks()
+            Toast.makeText(this, "🔓 Disconnected current phone. Ready for new connection.", Toast.LENGTH_SHORT).show()
+            refreshDialogUi()
+        }
+
+        btnClose.setOnClickListener { dialog.dismiss() }
+        btnLaunchPhone.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, RemoteActivity::class.java))
+        }
+
+        dialog.show()
+        btnToggleRemote.requestFocus()
+    }
+
     fun showModeSelectionDialog(isFirstRun: Boolean) {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_mode_select, null)
         val dialog = AlertDialog.Builder(this)
@@ -837,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
 
         val editQuery = dialogView.findViewById<android.widget.EditText>(R.id.editSearchQuery)
         val btnSearch = dialogView.findViewById<Button>(R.id.btnSearchExecute)
+        val btnSearchQr = dialogView.findViewById<Button>(R.id.btnSearchQr)
         val btnClose = dialogView.findViewById<Button>(R.id.btnSearchClose)
         val searchProgress = dialogView.findViewById<ProgressBar>(R.id.searchProgress)
         val textStatus = dialogView.findViewById<TextView>(R.id.textSearchStatus)
@@ -922,6 +1174,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnSearch.setOnClickListener { performSearch(isTyping = false) }
+        btnSearchQr.setOnClickListener {
+            dialog.dismiss()
+            showQrRemoteDialog()
+        }
         btnClose.setOnClickListener { dialog.dismiss() }
 
         editQuery.setOnEditorActionListener { _, actionId, event ->
@@ -1028,6 +1284,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopAutoRotateTimer()
+        tvRemoteServer?.stop()
         webView.destroy()
     }
 
