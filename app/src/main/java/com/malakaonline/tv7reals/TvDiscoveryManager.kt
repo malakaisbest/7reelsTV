@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
 data class TvDevice(
     val name: String,
     val host: String,
-    val port: Int
+    val port: Int,
+    val tvId: String = ""
 ) {
     val baseUrl: String get() = "http://$host:$port"
     val hostPort: String get() = "$host:$port"
@@ -24,7 +25,9 @@ data class TvDevice(
 
 data class TvConnectResult(
     val ok: Boolean,
+    val tvId: String = "",
     val lockedBy: String = "",
+    val pairRequired: Boolean = false,
     val error: String = ""
 )
 
@@ -64,10 +67,59 @@ class TvDiscoveryManager(
                     val obj = JSONObject(body)
                     if (obj.optString("app") != "7ReelsTV") return@withContext null
                     val devName = obj.optString("device", "7Reels TV")
-                    TvDevice("7Reels TV ($devName)", host, port)
+                    val tvId = obj.optString("tvId", "")
+                    TvDevice("7Reels TV ($devName)", host, port, tvId)
                 }
             } catch (_: Exception) {
                 null
+            }
+        }
+
+        suspend fun pairWithTv(tv: TvDevice, clientId: String, clientName: String, pairingCode: String): TvConnectResult = withContext(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().apply {
+                    put("clientId", clientId)
+                    put("clientName", clientName)
+                    put("pairingCode", pairingCode.trim())
+                }.toString()
+                val req = Request.Builder()
+                    .url("${tv.baseUrl}/api/pair")
+                    .header("X-Client-Id", clientId)
+                    .post(payload.toRequestBody(JSON_MEDIA))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string() ?: "{}"
+                    val obj = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+                    if (resp.isSuccessful) {
+                        TvConnectResult(
+                            ok = true,
+                            tvId = obj.optString("tvId", tv.tvId),
+                            lockedBy = obj.optString("lockedBy", clientName)
+                        )
+                    } else {
+                        TvConnectResult(
+                            ok = false,
+                            tvId = obj.optString("tvId", tv.tvId),
+                            lockedBy = obj.optString("lockedBy", ""),
+                            error = obj.optString("error", "Pairing failed (${resp.code})")
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                TvConnectResult(ok = false, error = e.message ?: "TV unreachable")
+            }
+        }
+
+        suspend fun unpairFromTv(tv: TvDevice, clientId: String) = withContext(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().apply { put("clientId", clientId) }.toString()
+                val req = Request.Builder()
+                    .url("${tv.baseUrl}/api/unpair")
+                    .header("X-Client-Id", clientId)
+                    .post(payload.toRequestBody(JSON_MEDIA))
+                    .build()
+                client.newCall(req).execute().use { }
+            } catch (_: Exception) {
             }
         }
 
@@ -85,16 +137,25 @@ class TvDiscoveryManager(
                 client.newCall(req).execute().use { resp ->
                     val body = resp.body?.string() ?: "{}"
                     val obj = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
-                    if (resp.isSuccessful) {
-                        TvConnectResult(ok = true, lockedBy = obj.optString("lockedBy", clientName))
-                    } else if (resp.code == 423) {
-                        TvConnectResult(
+                    when {
+                        resp.isSuccessful -> TvConnectResult(
+                            ok = true,
+                            tvId = obj.optString("tvId", tv.tvId),
+                            lockedBy = obj.optString("lockedBy", clientName)
+                        )
+                        resp.code == 401 -> TvConnectResult(
                             ok = false,
+                            tvId = obj.optString("tvId", tv.tvId),
+                            pairRequired = true,
+                            error = obj.optString("error", "Pairing required")
+                        )
+                        resp.code == 423 -> TvConnectResult(
+                            ok = false,
+                            tvId = obj.optString("tvId", tv.tvId),
                             lockedBy = obj.optString("lockedBy", "Another device"),
                             error = obj.optString("error", "TV is locked by another device")
                         )
-                    } else {
-                        TvConnectResult(ok = false, error = "Connection failed (${resp.code})")
+                        else -> TvConnectResult(ok = false, error = "Connection failed (${resp.code})")
                     }
                 }
             } catch (e: Exception) {
@@ -141,6 +202,7 @@ class TvDiscoveryManager(
                         TvConnectResult(
                             ok = false,
                             lockedBy = obj.optString("lockedBy", ""),
+                            pairRequired = resp.code == 401,
                             error = obj.optString("error", "Failed (${resp.code})")
                         )
                     }
@@ -169,6 +231,7 @@ class TvDiscoveryManager(
                         TvConnectResult(
                             ok = false,
                             lockedBy = obj.optString("lockedBy", ""),
+                            pairRequired = resp.code == 401,
                             error = obj.optString("error", "Failed (${resp.code})")
                         )
                     }

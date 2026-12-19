@@ -10,12 +10,97 @@ object AppPreferences {
     private const val KEY_LAST_TV_HOST = "last_tv_host"
     private const val KEY_REMOTE_CLIENT_ID = "remote_client_id"
     private const val KEY_REMOTE_SERVER_ENABLED = "remote_server_enabled"
+    private const val KEY_TV_DEVICE_ID = "tv_device_id"
+    private const val KEY_PAIRED_CLIENTS_JSON = "paired_clients_json"
+    private const val KEY_PAIRED_TV_ID = "paired_tv_id"
+    private const val KEY_PAIRED_TV_NAME = "paired_tv_name"
+    private const val KEY_PAIRED_TV_HOST = "paired_tv_host"
 
     const val MODE_WEBVIEW = "webview"
     const val MODE_NATIVE = "native"
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    fun getOrCreateTvId(context: Context): String {
+        val existing = getPrefs(context).getString(KEY_TV_DEVICE_ID, null)
+        if (!existing.isNullOrEmpty()) return existing
+        val created = "tv-" + java.util.UUID.randomUUID().toString()
+        getPrefs(context).edit().putString(KEY_TV_DEVICE_ID, created).apply()
+        return created
+    }
+
+    // TV side: paired mobile clients (clientId -> clientName)
+    fun getPairedClients(context: Context): Map<String, String> {
+        val raw = getPrefs(context).getString(KEY_PAIRED_CLIENTS_JSON, null) ?: return emptyMap()
+        return try {
+            val obj = org.json.JSONObject(raw)
+            val map = linkedMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optString(k, "Mobile Device")
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun isClientPaired(context: Context, clientId: String): Boolean {
+        if (clientId.isEmpty()) return false
+        return getPairedClients(context).containsKey(clientId)
+    }
+
+    fun addPairedClient(context: Context, clientId: String, clientName: String) {
+        if (clientId.isEmpty()) return
+        val map = getPairedClients(context).toMutableMap()
+        map[clientId] = clientName.ifBlank { "Mobile Device" }
+        val obj = org.json.JSONObject()
+        for ((k, v) in map) obj.put(k, v)
+        getPrefs(context).edit().putString(KEY_PAIRED_CLIENTS_JSON, obj.toString()).apply()
+    }
+
+    fun removePairedClient(context: Context, clientId: String) {
+        val map = getPairedClients(context).toMutableMap()
+        map.remove(clientId)
+        val obj = org.json.JSONObject()
+        for ((k, v) in map) obj.put(k, v)
+        getPrefs(context).edit().putString(KEY_PAIRED_CLIENTS_JSON, obj.toString()).apply()
+    }
+
+    fun clearAllPairedClients(context: Context) {
+        getPrefs(context).edit().remove(KEY_PAIRED_CLIENTS_JSON).apply()
+    }
+
+    // Mobile side: saved paired TV (tvId, tvName, hostPort)
+    data class PairedTvInfo(val tvId: String, val name: String, val hostPort: String)
+
+    fun getPairedTv(context: Context): PairedTvInfo? {
+        val prefs = getPrefs(context)
+        val id = prefs.getString(KEY_PAIRED_TV_ID, null) ?: return null
+        val host = prefs.getString(KEY_PAIRED_TV_HOST, null) ?: return null
+        val name = prefs.getString(KEY_PAIRED_TV_NAME, "7Reels TV") ?: "7Reels TV"
+        return PairedTvInfo(id, name, host)
+    }
+
+    fun savePairedTv(context: Context, tvId: String, name: String, hostPort: String) {
+        getPrefs(context).edit()
+            .putString(KEY_PAIRED_TV_ID, tvId)
+            .putString(KEY_PAIRED_TV_NAME, name)
+            .putString(KEY_PAIRED_TV_HOST, hostPort)
+            .putString(KEY_LAST_TV_HOST, hostPort)
+            .apply()
+    }
+
+    fun clearPairedTv(context: Context) {
+        getPrefs(context).edit()
+            .remove(KEY_PAIRED_TV_ID)
+            .remove(KEY_PAIRED_TV_NAME)
+            .remove(KEY_PAIRED_TV_HOST)
+            .remove(KEY_LAST_TV_HOST)
+            .apply()
     }
 
     fun isRemoteServerEnabled(context: Context): Boolean {

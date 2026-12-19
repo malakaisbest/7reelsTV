@@ -75,6 +75,27 @@ class TvRemoteServer(
     private var lastLockHeartbeatMs: Long = 0L
     private val lockTimeoutMs: Long = 15000L
 
+    private val tvId: String = AppPreferences.getOrCreateTvId(context)
+    @Volatile
+    var pairingCode: String = generatePairingCode()
+        private set
+
+    private fun generatePairingCode(): String {
+        val code = (100000..999999).random()
+        return code.toString()
+    }
+
+    fun getQrRemoteUrl(): String? {
+        val base = getRemoteUrl() ?: return null
+        return "$base/?pair=$pairingCode"
+    }
+
+    fun forgetAllPairedDevices() {
+        AppPreferences.clearAllPairedClients(context)
+        clearAllLocks()
+        pairingCode = generatePairingCode()
+    }
+
     private fun expireStaleLockLocked() {
         if (lockedClientId != null && (System.currentTimeMillis() - lastLockHeartbeatMs) > lockTimeoutMs) {
             Log.d(TAG, "Session lock expired for $lockedClientName")
@@ -302,10 +323,11 @@ class TvRemoteServer(
                     }
                     method == "GET" && pathOnly == "/api/ping" -> {
                         val ver = try {
-                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.2.0"
-                        } catch (_: Exception) { "1.2.0" }
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.3.0"
+                        } catch (_: Exception) { "1.3.0" }
                         val json = JSONObject().apply {
                             put("app", "7ReelsTV")
+                            put("tvId", tvId)
                             put("device", Build.MODEL)
                             put("version", ver)
                             put("port", activePort)
@@ -313,30 +335,89 @@ class TvRemoteServer(
                         sendResponse(output, 200, "application/json; charset=utf-8", json.toString())
                     }
                     method == "GET" && pathOnly == "/api/status" -> {
-                        touchHeartbeatIfOwner(headerClientId)
+                        val isPaired = AppPreferences.isClientPaired(context, headerClientId)
+                        if (isPaired) {
+                            touchHeartbeatIfOwner(headerClientId)
+                        }
                         val statusJson = listener.onRemoteStatusRequest()
                         synchronized(lockSync) {
                             expireStaleLockLocked()
+                            statusJson.put("tvId", tvId)
+                            statusJson.put("paired", isPaired)
                             statusJson.put("locked", lockedClientId != null)
                             statusJson.put("lockedBy", lockedClientName ?: "")
-                            statusJson.put("isOwner", headerClientId.isNotEmpty() && lockedClientId == headerClientId)
+                            statusJson.put("isOwner", isPaired && headerClientId.isNotEmpty() && lockedClientId == headerClientId)
                         }
                         sendResponse(output, 200, "application/json; charset=utf-8", statusJson.toString())
                     }
-                    method == "POST" && pathOnly == "/api/connect" -> {
+                    method == "POST" && pathOnly == "/api/pair" -> {
                         val obj = if (body.isNotEmpty()) JSONObject(body) else JSONObject()
                         val cid = obj.optString("clientId", headerClientId).trim()
                         val cname = obj.optString("clientName", "Mobile Remote").trim()
+                        val code = obj.optString("pairingCode", "").trim().replace(" ", "")
+                        if (cid.isEmpty()) {
+                            sendResponse(output, 400, "application/json; charset=utf-8", """{"ok":false,"error":"Missing clientId"}""")
+                            return
+                        }
+                        if (code != pairingCode) {
+                            sendResponse(output, 403, "application/json; charset=utf-8", """{"ok":false,"error":"Invalid pairing code"}""")
+                            return
+                        }
+                        AppPreferences.addPairedClient(context, cid, cname)
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid, cname)
                         if (ok) {
                             val resp = JSONObject().apply {
                                 put("ok", true)
+                                put("tvId", tvId)
+                                put("tvName", "7Reels TV (${Build.MODEL})")
                                 put("lockedBy", ownerName ?: cname)
                             }
                             sendResponse(output, 200, "application/json; charset=utf-8", resp.toString())
                         } else {
                             val resp = JSONObject().apply {
                                 put("ok", false)
+                                put("tvId", tvId)
+                                put("error", "Paired, but TV is currently locked by $ownerName")
+                                put("lockedBy", ownerName ?: "Another device")
+                            }
+                            sendResponse(output, 423, "application/json; charset=utf-8", resp.toString())
+                        }
+                    }
+                    method == "POST" && pathOnly == "/api/unpair" -> {
+                        val obj = if (body.isNotEmpty()) JSONObject(body) else JSONObject()
+                        val cid = obj.optString("clientId", headerClientId).trim()
+                        if (cid.isNotEmpty()) {
+                            AppPreferences.removePairedClient(context, cid)
+                            releaseLock(cid)
+                        }
+                        sendResponse(output, 200, "application/json; charset=utf-8", """{"ok":true}""")
+                    }
+                    method == "POST" && pathOnly == "/api/connect" -> {
+                        val obj = if (body.isNotEmpty()) JSONObject(body) else JSONObject()
+                        val cid = obj.optString("clientId", headerClientId).trim()
+                        val cname = obj.optString("clientName", "Mobile Remote").trim()
+                        if (!AppPreferences.isClientPaired(context, cid)) {
+                            val resp = JSONObject().apply {
+                                put("ok", false)
+                                put("pairRequired", true)
+                                put("tvId", tvId)
+                                put("error", "Pairing required. Scan QR or enter TV pairing code.")
+                            }
+                            sendResponse(output, 401, "application/json; charset=utf-8", resp.toString())
+                            return
+                        }
+                        val (ok, ownerName) = tryAcquireOrValidateLock(cid, cname)
+                        if (ok) {
+                            val resp = JSONObject().apply {
+                                put("ok", true)
+                                put("tvId", tvId)
+                                put("lockedBy", ownerName ?: cname)
+                            }
+                            sendResponse(output, 200, "application/json; charset=utf-8", resp.toString())
+                        } else {
+                            val resp = JSONObject().apply {
+                                put("ok", false)
+                                put("tvId", tvId)
                                 put("error", "TV is currently locked by $ownerName")
                                 put("lockedBy", ownerName ?: "Another device")
                             }
@@ -381,6 +462,10 @@ class TvRemoteServer(
                     method == "POST" && pathOnly == "/api/open" -> {
                         val obj = JSONObject(body)
                         val cid = obj.optString("clientId", headerClientId).trim()
+                        if (!AppPreferences.isClientPaired(context, cid)) {
+                            sendResponse(output, 401, "application/json; charset=utf-8", """{"ok":false,"pairRequired":true,"error":"Pairing required"}""")
+                            return
+                        }
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid)
                         if (!ok) {
                             val resp = JSONObject().apply {
@@ -412,6 +497,10 @@ class TvRemoteServer(
                     method == "POST" && pathOnly == "/api/control" -> {
                         val obj = JSONObject(body)
                         val cid = obj.optString("clientId", headerClientId).trim()
+                        if (!AppPreferences.isClientPaired(context, cid)) {
+                            sendResponse(output, 401, "application/json; charset=utf-8", """{"ok":false,"pairRequired":true,"error":"Pairing required"}""")
+                            return
+                        }
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid)
                         if (!ok) {
                             val resp = JSONObject().apply {
@@ -444,6 +533,8 @@ class TvRemoteServer(
         val statusText = when (status) {
             200 -> "OK"
             400 -> "Bad Request"
+            401 -> "Unauthorized"
+            403 -> "Forbidden"
             404 -> "Not Found"
             423 -> "Locked"
             else -> "Error"
@@ -571,7 +662,10 @@ class TvRemoteServer(
 <body>
   <div class="header">
     <div class="brand">7REELS REMOTE</div>
-    <div class="pill">● TV Connected</div>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <div class="pill">● Connecting...</div>
+      <button class="btn-sm btn-open" onclick="forgetTv()" style="padding:4px 8px; font-size:11px;">Forget</button>
+    </div>
   </div>
 
   <div class="search-box">
@@ -633,19 +727,39 @@ class TvRemoteServer(
   const resEl = document.getElementById('results');
   const toastEl = document.getElementById('toast');
   const pillEl = document.querySelector('.pill');
-  const clientId = sessionStorage.getItem('7reels_cid') || ('web-' + Math.random().toString(36).slice(2, 10));
-  sessionStorage.setItem('7reels_cid', clientId);
+  const clientId = localStorage.getItem('7reels_cid') || ('web-' + Math.random().toString(36).slice(2, 10));
+  localStorage.setItem('7reels_cid', clientId);
   let timer = null;
   let lastItems = [];
 
   async function claimLock() {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const pairCode = params.get('pair');
+      if (pairCode) {
+        const pr = await fetch('/api/pair', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Client-Id': clientId},
+          body: JSON.stringify({ clientId, clientName: 'Web Remote', pairingCode: pairCode })
+        });
+        if (pr.ok) {
+          history.replaceState(null, '', '/');
+          pillEl.textContent = '🔒 TV Paired';
+          pillEl.style.color = '#34D399';
+          showToast('Paired & saved! No QR needed next time.');
+          return;
+        }
+      }
       const r = await fetch('/api/connect', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-Client-Id': clientId},
         body: JSON.stringify({ clientId, clientName: 'Web Remote' })
       });
-      if (r.status === 423) {
+      if (r.status === 401) {
+        pillEl.textContent = '🔑 Scan TV QR to Pair';
+        pillEl.style.color = '#F87171';
+        showToast('Scan QR code on TV to pair this browser');
+      } else if (r.status === 423) {
         const d = await r.json();
         pillEl.textContent = '🔒 Locked by ' + (d.lockedBy || 'another phone');
         pillEl.style.color = '#FBBF24';
@@ -655,6 +769,20 @@ class TvRemoteServer(
         pillEl.style.color = '#34D399';
       }
     } catch (e) {}
+  }
+
+  async function forgetTv() {
+    try {
+      await fetch('/api/unpair', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Client-Id': clientId},
+        body: JSON.stringify({ clientId })
+      });
+    } catch (e) {}
+    localStorage.removeItem('7reels_cid');
+    pillEl.textContent = '🔓 Forgotten — Re-scan QR';
+    pillEl.style.color = '#F87171';
+    showToast('TV forgotten. Scan QR again to reconnect.');
   }
   claimLock();
   window.addEventListener('pagehide', () => {

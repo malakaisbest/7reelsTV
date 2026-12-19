@@ -111,8 +111,15 @@ class RemoteActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val res = TvDiscoveryManager.connectToTv(tv, clientId, Build.MODEL)
                 if (res.ok) {
-                    textConnectedTv.text = "🔒 Linked: ${tv.name} (${tv.host})"
+                    textConnectedTv.text = "🔒 Paired: ${tv.name} (${tv.host})"
                     textConnectedTv.setTextColor(0xFF34D399.toInt())
+                } else if (res.pairRequired) {
+                    AppPreferences.clearPairedTv(this@RemoteActivity)
+                    selectedTv = null
+                    cardNowPlaying.visibility = View.GONE
+                    textConnectedTv.text = "🔑 TV forgot this phone — Tap 📡 TV to pair"
+                    textConnectedTv.setTextColor(0xFFF87171.toInt())
+                    promptPairingCode(tv)
                 } else {
                     textConnectedTv.text = "🔒 Locked by ${res.lockedBy.ifEmpty { "another device" }}"
                     textConnectedTv.setTextColor(0xFFFBBF24.toInt())
@@ -214,14 +221,21 @@ class RemoteActivity : AppCompatActivity() {
     }
 
     private fun tryReconnectSavedTv() {
-        val saved = AppPreferences.getLastTvHost(this) ?: return
-        val parts = saved.split(":")
+        val paired = AppPreferences.getPairedTv(this)
+        if (paired == null) {
+            textConnectedTv.text = "🔑 Not paired yet — Tap 📡 TV to pair"
+            textConnectedTv.setTextColor(0xFFFBBF24.toInt())
+            return
+        }
+        val parts = paired.hostPort.split(":")
         val host = parts.getOrNull(0) ?: return
         val port = parts.getOrNull(1)?.toIntOrNull() ?: TvRemoteServer.DEFAULT_PORT
         lifecycleScope.launch {
             val tv = TvDiscoveryManager.pingTv(host, port)
             if (tv != null && selectedTv == null) {
-                selectTvDevice(tv)
+                if (tv.tvId.isEmpty() || tv.tvId == paired.tvId) {
+                    selectTvDevice(tv)
+                }
             }
         }
     }
@@ -231,8 +245,21 @@ class RemoteActivity : AppCompatActivity() {
             runOnUiThread {
                 discoveredDevices.clear()
                 discoveredDevices.addAll(list)
-                if (selectedTv == null && discoveredDevices.isNotEmpty()) {
-                    selectTvDevice(discoveredDevices.first())
+                val paired = AppPreferences.getPairedTv(this)
+                if (selectedTv == null && discoveredDevices.isNotEmpty() && paired != null) {
+                    // Auto-reconnect if discovered TV matches our saved paired TV
+                    lifecycleScope.launch {
+                        for (d in discoveredDevices) {
+                            val pinged = TvDiscoveryManager.pingTv(d.host, d.port)
+                            if (pinged != null && pinged.tvId == paired.tvId) {
+                                selectTvDevice(pinged)
+                                break
+                            }
+                        }
+                    }
+                } else if (selectedTv == null && paired == null && discoveredDevices.isNotEmpty()) {
+                    textConnectedTv.text = "📡 Found ${discoveredDevices.first().name} — Tap 📡 TV to pair"
+                    textConnectedTv.setTextColor(0xFFFBBF24.toInt())
                 }
             }
         }
@@ -246,20 +273,94 @@ class RemoteActivity : AppCompatActivity() {
                 TvDiscoveryManager.disconnectFromTv(prevTv, clientId)
             }
         }
-        selectedTv = tv
-        AppPreferences.setLastTvHost(this, tv.hostPort)
         lifecycleScope.launch {
             val res = TvDiscoveryManager.connectToTv(tv, clientId, Build.MODEL)
             if (res.ok) {
-                textConnectedTv.text = "🔒 Linked: ${tv.name} (${tv.host})"
+                val resolvedId = res.tvId.ifEmpty { tv.tvId }
+                val updatedTv = tv.copy(tvId = resolvedId)
+                selectedTv = updatedTv
+                if (resolvedId.isNotEmpty()) {
+                    AppPreferences.savePairedTv(this@RemoteActivity, resolvedId, updatedTv.name, updatedTv.hostPort)
+                }
+                textConnectedTv.text = "🔒 Paired: ${updatedTv.name} (${updatedTv.host})"
                 textConnectedTv.setTextColor(0xFF34D399.toInt())
                 refreshTvStatus()
+            } else if (res.pairRequired) {
+                AppPreferences.clearPairedTv(this@RemoteActivity)
+                selectedTv = null
+                cardNowPlaying.visibility = View.GONE
+                textConnectedTv.text = "🔑 Pairing required for ${tv.name}"
+                textConnectedTv.setTextColor(0xFFFBBF24.toInt())
+                promptPairingCode(tv)
             } else {
+                selectedTv = tv
                 textConnectedTv.text = "🔒 Locked by ${res.lockedBy.ifEmpty { "another device" }}"
                 textConnectedTv.setTextColor(0xFFFBBF24.toInt())
                 Toast.makeText(this@RemoteActivity, res.error, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun promptPairingCode(tv: TvDevice) {
+        val input = EditText(this).apply {
+            hint = "Enter 6-digit code shown on TV"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setPadding(40, 24, 40, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🔑 Pair with ${tv.name}")
+            .setMessage("Open '📱 Remote' on your TV and enter the 6-digit Pair Code shown below the QR:")
+            .setView(input)
+            .setPositiveButton("Pair & Save") { _, _ ->
+                val code = input.text.toString().trim().replace(" ", "")
+                if (code.length < 4) {
+                    Toast.makeText(this, "Enter the 6-digit pairing code from TV", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    val res = TvDiscoveryManager.pairWithTv(tv, clientId, Build.MODEL, code)
+                    if (res.ok) {
+                        val resolvedId = res.tvId.ifEmpty { tv.tvId }
+                        val pairedTv = tv.copy(tvId = resolvedId)
+                        selectedTv = pairedTv
+                        AppPreferences.savePairedTv(this@RemoteActivity, resolvedId, pairedTv.name, pairedTv.hostPort)
+                        textConnectedTv.text = "🔒 Paired: ${pairedTv.name} (${pairedTv.host})"
+                        textConnectedTv.setTextColor(0xFF34D399.toInt())
+                        Toast.makeText(this@RemoteActivity, "✅ Paired & saved! Auto-connects next time.", Toast.LENGTH_LONG).show()
+                        refreshTvStatus()
+                    } else {
+                        Toast.makeText(this@RemoteActivity, res.error.ifEmpty { "Invalid pairing code" }, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun forgetPairedTv() {
+        val tv = selectedTv
+        val saved = AppPreferences.getPairedTv(this)
+        AppPreferences.clearPairedTv(this)
+        selectedTv = null
+        cardNowPlaying.visibility = View.GONE
+        textConnectedTv.text = "🔓 TV forgotten — Tap 📡 TV to pair again"
+        textConnectedTv.setTextColor(0xFFF87171.toInt())
+
+        if (tv != null) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                TvDiscoveryManager.unpairFromTv(tv, clientId)
+            }
+        } else if (saved != null) {
+            val parts = saved.hostPort.split(":")
+            val host = parts.getOrNull(0) ?: ""
+            val port = parts.getOrNull(1)?.toIntOrNull() ?: TvRemoteServer.DEFAULT_PORT
+            if (host.isNotEmpty()) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    TvDiscoveryManager.unpairFromTv(TvDevice(saved.name, host, port, saved.tvId), clientId)
+                }
+            }
+        }
+        Toast.makeText(this, "🗑️ TV forgotten. Re-pairing will be required next time.", Toast.LENGTH_LONG).show()
     }
 
     private fun refreshTvStatus() {
@@ -308,15 +409,21 @@ class RemoteActivity : AppCompatActivity() {
         for (d in discoveredDevices) {
             options.add("📺 ${d.name} (${d.hostPort})")
         }
+        val manualIdx = options.size
         options.add("⌨️ Enter TV IP Address Manually...")
+        val hasPaired = selectedTv != null || AppPreferences.getPairedTv(this) != null
+        val forgetIdx = if (hasPaired) options.size else -1
+        if (hasPaired) {
+            options.add("🗑️ Forget Paired TV")
+        }
 
         AlertDialog.Builder(this)
-            .setTitle("Select 7Reels TV on Wi-Fi")
+            .setTitle("7Reels TV Connection")
             .setItems(options.toTypedArray()) { _, which ->
-                if (which < discoveredDevices.size) {
-                    selectTvDevice(discoveredDevices[which])
-                } else {
-                    promptManualTvIp()
+                when {
+                    which < discoveredDevices.size -> selectTvDevice(discoveredDevices[which])
+                    which == manualIdx -> promptManualTvIp()
+                    which == forgetIdx -> forgetPairedTv()
                 }
             }
             .setNegativeButton("Cancel", null)

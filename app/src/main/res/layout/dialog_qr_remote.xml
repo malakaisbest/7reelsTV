@@ -77,12 +77,24 @@
                 android:id="@+id/textRemoteUrl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:background="#111827"
                 android:padding="8dp"
                 android:text="http://192.168.0.108:8765"
                 android:textColor="@color/brand_emerald_light"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/textPairingCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="#1F2937"
+                android:padding="8dp"
+                android:text="🔑 Pair Code: 000 000"
+                android:textColor="#FBBF24"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -96,7 +108,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- TV-side Enable/Disable Remote Toggle + Force Disconnect -->
+    <!-- TV-side Enable/Disable Remote Toggle + Unlock + Forget Paired -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -108,26 +120,41 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_tv_button"
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:text="🟢 Remote Access: ON"
             android:textColor="@color/brand_emerald_light"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnKickRemoteClient"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_tv_button"
             android:focusable="true"
             android:focusableInTouchMode="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="🔓 Unlock"
             android:textColor="#FBBF24"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnForgetPairedPhones"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:paddingHorizontal="10dp"
+            android:text="🗑️ Forget Phones"
+            android:textColor="#F87171"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>

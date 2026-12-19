@@ -977,22 +977,30 @@ class MainActivity : AppCompatActivity() {
 
         val imgQr = dialogView.findViewById<ImageView>(R.id.imgRemoteQr)
         val textUrl = dialogView.findViewById<TextView>(R.id.textRemoteUrl)
+        val textPairingCode = dialogView.findViewById<TextView>(R.id.textPairingCode)
         val textLockStatus = dialogView.findViewById<TextView>(R.id.textRemoteLockStatus)
         val btnToggleRemote = dialogView.findViewById<Button>(R.id.btnToggleRemoteServer)
         val btnKickClient = dialogView.findViewById<Button>(R.id.btnKickRemoteClient)
+        val btnForgetPhones = dialogView.findViewById<Button>(R.id.btnForgetPairedPhones)
         val btnClose = dialogView.findViewById<Button>(R.id.btnQrClose)
         val btnLaunchPhone = dialogView.findViewById<Button>(R.id.btnLaunchPhoneRemote)
 
         fun refreshDialogUi() {
             val enabled = AppPreferences.isRemoteServerEnabled(this)
+            val pairedMap = AppPreferences.getPairedClients(this)
             if (enabled) {
                 if (tvRemoteServer == null) startTvRemoteServer()
                 btnToggleRemote.text = "🟢 Remote Access: ON"
                 btnToggleRemote.setTextColor(0xFF34D399.toInt())
-                val remoteUrl = tvRemoteServer?.getRemoteUrl()
-                if (remoteUrl != null) {
-                    textUrl.text = remoteUrl
-                    val bmp = QrCodeUtil.generateQrBitmap(remoteUrl, 480)
+                val qrUrl = tvRemoteServer?.getQrRemoteUrl()
+                val baseUrl = tvRemoteServer?.getRemoteUrl()
+                val rawCode = tvRemoteServer?.pairingCode ?: "000000"
+                val formattedCode = if (rawCode.length == 6) "${rawCode.substring(0, 3)} ${rawCode.substring(3)}" else rawCode
+                textPairingCode.text = "🔑 Pair Code: $formattedCode"
+                textPairingCode.visibility = View.VISIBLE
+                if (qrUrl != null && baseUrl != null) {
+                    textUrl.text = baseUrl
+                    val bmp = QrCodeUtil.generateQrBitmap(qrUrl, 480)
                     if (bmp != null) {
                         imgQr.setImageBitmap(bmp)
                         imgQr.alpha = 1.0f
@@ -1001,25 +1009,33 @@ class MainActivity : AppCompatActivity() {
                     textUrl.text = "Connect TV to Wi-Fi to enable Remote"
                 }
                 val lockedBy = tvRemoteServer?.getLockedClientName()
+                val pairedSummary = if (pairedMap.isNotEmpty()) " • Paired: ${pairedMap.values.joinToString(", ")}" else ""
                 if (!lockedBy.isNullOrEmpty()) {
-                    textLockStatus.text = "🔒 Connected & locked to: $lockedBy"
+                    textLockStatus.text = "🔒 Linked: $lockedBy$pairedSummary"
                     textLockStatus.setTextColor(0xFFFBBF24.toInt())
                     btnKickClient.visibility = View.VISIBLE
+                } else if (pairedMap.isNotEmpty()) {
+                    textLockStatus.text = "✅ Paired (${pairedMap.size}): ${pairedMap.values.joinToString(", ")}"
+                    textLockStatus.setTextColor(0xFF34D399.toInt())
+                    btnKickClient.visibility = View.GONE
                 } else {
-                    textLockStatus.text = "🔓 Ready (1 mobile device can connect)"
+                    textLockStatus.text = "🔓 No paired phones yet (Scan QR or enter code)"
                     textLockStatus.setTextColor(0xFF9CA3AF.toInt())
                     btnKickClient.visibility = View.GONE
                 }
+                btnForgetPhones.visibility = if (pairedMap.isNotEmpty()) View.VISIBLE else View.GONE
             } else {
                 tvRemoteServer?.stop()
                 tvRemoteServer = null
                 btnToggleRemote.text = "🔴 Remote Access: OFF"
                 btnToggleRemote.setTextColor(0xFFF87171.toInt())
                 textUrl.text = "Remote connection disabled on this TV"
+                textPairingCode.visibility = View.GONE
                 textLockStatus.text = "🚫 No phone can connect while OFF"
                 textLockStatus.setTextColor(0xFFF87171.toInt())
                 imgQr.alpha = 0.25f
                 btnKickClient.visibility = View.GONE
+                btnForgetPhones.visibility = if (pairedMap.isNotEmpty()) View.VISIBLE else View.GONE
             }
         }
 
@@ -1042,6 +1058,12 @@ class MainActivity : AppCompatActivity() {
         btnKickClient.setOnClickListener {
             tvRemoteServer?.clearAllLocks()
             Toast.makeText(this, "🔓 Disconnected current phone. Ready for new connection.", Toast.LENGTH_SHORT).show()
+            refreshDialogUi()
+        }
+
+        btnForgetPhones.setOnClickListener {
+            tvRemoteServer?.forgetAllPairedDevices() ?: AppPreferences.clearAllPairedClients(this)
+            Toast.makeText(this, "🗑️ Forgot all paired phones. Re-pairing required.", Toast.LENGTH_LONG).show()
             refreshDialogUi()
         }
 
