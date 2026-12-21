@@ -185,15 +185,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // On mobile phones, open directly in portrait Remote mode by default
-        // unless the user explicitly requested the horizontal watch view.
-        if (!isAndroidTvDevice() && !intent.getBooleanExtra(EXTRA_STAY_IN_LANDSCAPE, false)) {
-            startActivity(Intent(this, RemoteActivity::class.java))
-            finish()
-            return
-        }
-
         hideSystemBars()
         setContentView(R.layout.activity_main)
 

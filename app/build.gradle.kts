@@ -17,6 +17,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "device"
+    productFlavors {
+        create("tv") {
+            dimension = "device"
+            resValue("string", "app_name", "7Reels TV")
+            buildConfigField("boolean", "IS_TV_FLAVOR", "true")
+            buildConfigField("String", "APK_PREFIX", "\"7ReelsTV\"")
+        }
+        create("mobile") {
+            dimension = "device"
+            resValue("string", "app_name", "7Reels")
+            buildConfigField("boolean", "IS_TV_FLAVOR", "false")
+            buildConfigField("String", "APK_PREFIX", "\"7ReelsMobile\"")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -39,6 +55,7 @@ android {
 
     buildFeatures {
         viewBinding = false
+        buildConfig = true
     }
 }
 

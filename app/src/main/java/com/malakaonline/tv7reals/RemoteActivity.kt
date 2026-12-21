@@ -85,10 +85,14 @@ class RemoteActivity : AppCompatActivity() {
         btnSelectTv.setOnClickListener { showTvSelectorDialog() }
         textConnectedTv.setOnClickListener { showTvSelectorDialog() }
         btnOpenLandscapeApp.setOnClickListener {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                putExtra(MainActivity.EXTRA_STAY_IN_LANDSCAPE, true)
+            if (!BuildConfig.IS_TV_FLAVOR) {
+                finish()
+            } else {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_STAY_IN_LANDSCAPE, true)
+                }
+                startActivity(intent)
             }
-            startActivity(intent)
         }
 
         recyclerRemoteResults.layoutManager = LinearLayoutManager(this)

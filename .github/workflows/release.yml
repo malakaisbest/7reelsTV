@@ -26,13 +26,14 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Build TV & Mobile Release APKs
+        run: ./gradlew assembleTvRelease assembleMobileRelease --no-daemon
 
-      - name: Rename APK
+      - name: Rename APKs
         run: |
           mkdir -p release-artifacts
-          cp app/build/outputs/apk/release/app-release.apk release-artifacts/7ReelsTV-${{ github.ref_name }}.apk
+          cp app/build/outputs/apk/tv/release/app-tv-release.apk release-artifacts/7ReelsTV-${{ github.ref_name }}.apk
+          cp app/build/outputs/apk/mobile/release/app-mobile-release.apk release-artifacts/7ReelsMobile-${{ github.ref_name }}.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

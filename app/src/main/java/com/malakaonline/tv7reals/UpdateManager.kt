@@ -38,21 +38,27 @@ object UpdateManager {
             val body = json.optString("body", "").trim()
             val htmlUrl = json.optString("html_url", "https://github.com/malakaisbest/7reelsTV/releases")
 
-            // Find APK in assets
+            // Find matching APK in assets (7ReelsTV-*.apk for TV flavor, 7ReelsMobile-*.apk for Mobile flavor)
             var apkUrl = ""
+            var fallbackApkUrl = ""
+            val expectedPrefix = BuildConfig.APK_PREFIX
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
                     val name = asset.optString("name", "")
+                    val dlUrl = asset.optString("browser_download_url", "")
                     if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url", "")
-                        break
+                        if (fallbackApkUrl.isEmpty()) fallbackApkUrl = dlUrl
+                        if (name.startsWith(expectedPrefix, ignoreCase = true)) {
+                            apkUrl = dlUrl
+                            break
+                        }
                     }
                 }
             }
             if (apkUrl.isEmpty()) {
-                apkUrl = htmlUrl
+                apkUrl = fallbackApkUrl.ifEmpty { htmlUrl }
             }
 
             val currentVer = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
