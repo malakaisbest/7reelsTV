@@ -6,7 +6,6 @@
     android:layout_marginHorizontal="3dp"
     android:background="@drawable/bg_card_selector"
     android:focusable="true"
-    android:focusableInTouchMode="true"
     android:clipChildren="false"
     android:clipToPadding="false">
 
