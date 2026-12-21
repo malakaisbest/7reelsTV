@@ -47,8 +47,8 @@
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_tv_button"
             android:paddingHorizontal="10dp"
-            android:text="📡 TV"
-            android:textColor="@color/white"
+            android:text="📷 Scan QR"
+            android:textColor="@color/brand_emerald_light"
             android:textSize="11.5sp"
             android:textStyle="bold" />
 
@@ -60,7 +60,7 @@
             android:background="@drawable/bg_tv_button"
             android:paddingHorizontal="10dp"
             android:text="🎬 Watch"
-            android:textColor="@color/brand_emerald_light"
+            android:textColor="@color/white"
             android:textSize="11.5sp"
             android:textStyle="bold" />
 

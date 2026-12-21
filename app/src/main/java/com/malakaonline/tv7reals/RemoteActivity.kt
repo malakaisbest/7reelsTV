@@ -2,6 +2,7 @@ package com.malakaonline.tv7reals
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -24,6 +25,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
 
 class RemoteActivity : AppCompatActivity() {
@@ -61,6 +64,13 @@ class RemoteActivity : AppCompatActivity() {
     private var isCollapsingSearch: Boolean = false
     private lateinit var searchAdapter: RemoteSearchAdapter
 
+    private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents?.trim()
+        if (!raw.isNullOrEmpty()) {
+            handleScannedTvQr(raw)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_remote)
@@ -82,7 +92,7 @@ class RemoteActivity : AppCompatActivity() {
         progressNowPlaying = findViewById(R.id.progressNowPlaying)
 
         btnRemoteExit.setOnClickListener { finish() }
-        btnSelectTv.setOnClickListener { showTvSelectorDialog() }
+        btnSelectTv.setOnClickListener { launchQrScanner() }
         textConnectedTv.setOnClickListener { showTvSelectorDialog() }
         btnOpenLandscapeApp.setOnClickListener {
             if (!BuildConfig.IS_TV_FLAVOR) {
@@ -121,9 +131,8 @@ class RemoteActivity : AppCompatActivity() {
                     AppPreferences.clearPairedTv(this@RemoteActivity)
                     selectedTv = null
                     cardNowPlaying.visibility = View.GONE
-                    textConnectedTv.text = "🔑 TV forgot this phone — Tap 📡 TV to pair"
+                    textConnectedTv.text = "📷 TV forgot this phone — Tap Scan QR"
                     textConnectedTv.setTextColor(0xFFF87171.toInt())
-                    promptPairingCode(tv)
                 } else {
                     textConnectedTv.text = "🔒 Locked by ${res.lockedBy.ifEmpty { "another device" }}"
                     textConnectedTv.setTextColor(0xFFFBBF24.toInt())
@@ -224,10 +233,77 @@ class RemoteActivity : AppCompatActivity() {
         }
     }
 
+    private fun launchQrScanner() {
+        val options = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt("Scan the QR code shown on your 7Reels TV")
+            setBeepEnabled(true)
+            setOrientationLocked(true)
+            setBarcodeImageEnabled(false)
+        }
+        qrScannerLauncher.launch(options)
+    }
+
+    private fun handleScannedTvQr(rawQr: String) {
+        try {
+            val uri = Uri.parse(rawQr)
+            val host = uri.host
+            val port = if (uri.port > 0) uri.port else TvRemoteServer.DEFAULT_PORT
+            val pairToken = uri.getQueryParameter("pair")?.trim().orEmpty()
+            if (host.isNullOrBlank() || pairToken.isEmpty()) {
+                Toast.makeText(this, "Invalid 7Reels TV QR code", Toast.LENGTH_LONG).show()
+                return
+            }
+
+            textConnectedTv.text = "🔄 Pairing with $host..."
+            textConnectedTv.setTextColor(0xFFFBBF24.toInt())
+
+            // Unpair any previous TV connection first
+            val oldTv = selectedTv
+            val oldSaved = AppPreferences.getPairedTv(this)
+            if (oldTv != null && oldTv.host != host) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    TvDiscoveryManager.unpairFromTv(oldTv, clientId)
+                }
+            } else if (oldSaved != null && !oldSaved.hostPort.startsWith("$host:")) {
+                val pParts = oldSaved.hostPort.split(":")
+                val oHost = pParts.getOrNull(0).orEmpty()
+                val oPort = pParts.getOrNull(1)?.toIntOrNull() ?: TvRemoteServer.DEFAULT_PORT
+                if (oHost.isNotEmpty()) {
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        TvDiscoveryManager.unpairFromTv(TvDevice(oldSaved.name, oHost, oPort, oldSaved.tvId), clientId)
+                    }
+                }
+            }
+
+            lifecycleScope.launch {
+                val pinged = TvDiscoveryManager.pingTv(host, port)
+                val targetTv = pinged ?: TvDevice("7Reels TV", host, port)
+                val res = TvDiscoveryManager.pairWithTv(targetTv, clientId, Build.MODEL, pairToken)
+                if (res.ok) {
+                    val resolvedId = res.tvId.ifEmpty { targetTv.tvId }
+                    val pairedTv = targetTv.copy(tvId = resolvedId)
+                    selectedTv = pairedTv
+                    AppPreferences.savePairedTv(this@RemoteActivity, resolvedId, pairedTv.name, pairedTv.hostPort)
+                    textConnectedTv.text = "🔒 Paired: ${pairedTv.name} (${pairedTv.host})"
+                    textConnectedTv.setTextColor(0xFF34D399.toInt())
+                    Toast.makeText(this@RemoteActivity, "✅ Paired with ${pairedTv.name}! Auto-connects next time.", Toast.LENGTH_LONG).show()
+                    refreshTvStatus()
+                } else {
+                    textConnectedTv.text = "📷 Pairing failed — Tap Scan QR again"
+                    textConnectedTv.setTextColor(0xFFF87171.toInt())
+                    Toast.makeText(this@RemoteActivity, res.error.ifEmpty { "QR expired or TV unreachable. Make sure both are on same Wi-Fi." }, Toast.LENGTH_LONG).show()
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not read TV QR code", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun tryReconnectSavedTv() {
         val paired = AppPreferences.getPairedTv(this)
         if (paired == null) {
-            textConnectedTv.text = "🔑 Not paired yet — Tap 📡 TV to pair"
+            textConnectedTv.text = "📷 Not paired — Tap 'Scan QR' to link TV"
             textConnectedTv.setTextColor(0xFFFBBF24.toInt())
             return
         }
@@ -293,9 +369,10 @@ class RemoteActivity : AppCompatActivity() {
                 AppPreferences.clearPairedTv(this@RemoteActivity)
                 selectedTv = null
                 cardNowPlaying.visibility = View.GONE
-                textConnectedTv.text = "🔑 Pairing required for ${tv.name}"
+                textConnectedTv.text = "📷 Pairing required — Tap Scan QR"
                 textConnectedTv.setTextColor(0xFFFBBF24.toInt())
-                promptPairingCode(tv)
+                Toast.makeText(this@RemoteActivity, "Scan the QR code on your TV to pair", Toast.LENGTH_LONG).show()
+                launchQrScanner()
             } else {
                 selectedTv = tv
                 textConnectedTv.text = "🔒 Locked by ${res.lockedBy.ifEmpty { "another device" }}"
@@ -410,11 +487,7 @@ class RemoteActivity : AppCompatActivity() {
 
     private fun showTvSelectorDialog() {
         val options = mutableListOf<String>()
-        for (d in discoveredDevices) {
-            options.add("📺 ${d.name} (${d.hostPort})")
-        }
-        val manualIdx = options.size
-        options.add("⌨️ Enter TV IP Address Manually...")
+        options.add("📷 Scan TV QR Code to Pair")
         val hasPaired = selectedTv != null || AppPreferences.getPairedTv(this) != null
         val forgetIdx = if (hasPaired) options.size else -1
         if (hasPaired) {
@@ -424,10 +497,9 @@ class RemoteActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("7Reels TV Connection")
             .setItems(options.toTypedArray()) { _, which ->
-                when {
-                    which < discoveredDevices.size -> selectTvDevice(discoveredDevices[which])
-                    which == manualIdx -> promptManualTvIp()
-                    which == forgetIdx -> forgetPairedTv()
+                when (which) {
+                    0 -> launchQrScanner()
+                    forgetIdx -> forgetPairedTv()
                 }
             }
             .setNegativeButton("Cancel", null)

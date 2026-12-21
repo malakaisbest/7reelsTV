@@ -76,24 +76,68 @@ class TvRemoteServer(
     private val lockTimeoutMs: Long = 15000L
 
     private val tvId: String = AppPreferences.getOrCreateTvId(context)
+    private val tokenRotationMs: Long = 60_000L
+    private val tokenGraceMs: Long = 5_000L
+    @Volatile
+    private var previousPairingToken: String = ""
+    @Volatile
+    private var tokenGeneratedAtMs: Long = System.currentTimeMillis()
     @Volatile
     var pairingCode: String = generatePairingCode()
         private set
 
     private fun generatePairingCode(): String {
-        val code = (100000..999999).random()
-        return code.toString()
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return (1..10).map { chars.random() }.joinToString("")
+    }
+
+    fun getSecondsUntilQrRefresh(): Int {
+        synchronized(lockSync) {
+            rotateTokenIfExpiredLocked()
+            val elapsed = System.currentTimeMillis() - tokenGeneratedAtMs
+            return ((tokenRotationMs - elapsed) / 1000L).toInt().coerceIn(0, 60)
+        }
+    }
+
+    private fun rotateTokenIfExpiredLocked() {
+        val now = System.currentTimeMillis()
+        if (now - tokenGeneratedAtMs >= tokenRotationMs) {
+            previousPairingToken = pairingCode
+            pairingCode = generatePairingCode()
+            tokenGeneratedAtMs = now
+        }
+    }
+
+    private fun isValidPairingToken(code: String): Boolean {
+        if (code.isEmpty()) return false
+        synchronized(lockSync) {
+            rotateTokenIfExpiredLocked()
+            if (code == pairingCode) return true
+            val sinceRotation = System.currentTimeMillis() - tokenGeneratedAtMs
+            if (previousPairingToken.isNotEmpty() && code == previousPairingToken && sinceRotation <= tokenGraceMs) {
+                return true
+            }
+            return false
+        }
     }
 
     fun getQrRemoteUrl(): String? {
         val base = getRemoteUrl() ?: return null
-        return "$base/?pair=$pairingCode"
+        val token = synchronized(lockSync) {
+            rotateTokenIfExpiredLocked()
+            pairingCode
+        }
+        return "$base/?pair=$token"
     }
 
     fun forgetAllPairedDevices() {
         AppPreferences.clearAllPairedClients(context)
         clearAllLocks()
-        pairingCode = generatePairingCode()
+        synchronized(lockSync) {
+            previousPairingToken = ""
+            pairingCode = generatePairingCode()
+            tokenGeneratedAtMs = System.currentTimeMillis()
+        }
     }
 
     private fun expireStaleLockLocked() {
@@ -359,11 +403,19 @@ class TvRemoteServer(
                             sendResponse(output, 400, "application/json; charset=utf-8", """{"ok":false,"error":"Missing clientId"}""")
                             return
                         }
-                        if (code != pairingCode) {
-                            sendResponse(output, 403, "application/json; charset=utf-8", """{"ok":false,"error":"Invalid pairing code"}""")
+                        if (!isValidPairingToken(code)) {
+                            sendResponse(output, 403, "application/json; charset=utf-8", """{"ok":false,"error":"QR code expired or invalid. Please scan the latest QR on TV."}""")
                             return
                         }
-                        AppPreferences.addPairedClient(context, cid, cname)
+                        // Replace any previous paired phone connection with this newly paired device
+                        clearAllLocks()
+                        AppPreferences.setSinglePairedClient(context, cid, cname)
+                        // Rotate token immediately after successful pairing
+                        synchronized(lockSync) {
+                            previousPairingToken = ""
+                            pairingCode = generatePairingCode()
+                            tokenGeneratedAtMs = System.currentTimeMillis()
+                        }
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid, cname)
                         if (ok) {
                             val resp = JSONObject().apply {

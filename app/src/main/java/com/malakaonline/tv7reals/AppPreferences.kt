@@ -62,6 +62,16 @@ object AppPreferences {
         getPrefs(context).edit().putString(KEY_PAIRED_CLIENTS_JSON, obj.toString()).apply()
     }
 
+    /**
+     * Replaces any previously paired mobile device with only this newly paired client.
+     */
+    fun setSinglePairedClient(context: Context, clientId: String, clientName: String) {
+        if (clientId.isEmpty()) return
+        val obj = org.json.JSONObject()
+        obj.put(clientId, clientName.ifBlank { "Mobile Device" })
+        getPrefs(context).edit().putString(KEY_PAIRED_CLIENTS_JSON, obj.toString()).apply()
+    }
+
     fun removePairedClient(context: Context, clientId: String) {
         val map = getPairedClients(context).toMutableMap()
         map.remove(clientId)

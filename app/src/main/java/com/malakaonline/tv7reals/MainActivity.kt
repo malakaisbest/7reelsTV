@@ -976,6 +976,9 @@ class MainActivity : AppCompatActivity() {
         val btnClose = dialogView.findViewById<Button>(R.id.btnQrClose)
         val btnLaunchPhone = dialogView.findViewById<Button>(R.id.btnLaunchPhoneRemote)
 
+        val qrRefreshHandler = Handler(Looper.getMainLooper())
+        var lastRenderedQrUrl: String? = null
+
         fun refreshDialogUi() {
             val enabled = AppPreferences.isRemoteServerEnabled(this)
             val pairedMap = AppPreferences.getPairedClients(this)
@@ -985,32 +988,33 @@ class MainActivity : AppCompatActivity() {
                 btnToggleRemote.setTextColor(0xFF34D399.toInt())
                 val qrUrl = tvRemoteServer?.getQrRemoteUrl()
                 val baseUrl = tvRemoteServer?.getRemoteUrl()
-                val rawCode = tvRemoteServer?.pairingCode ?: "000000"
-                val formattedCode = if (rawCode.length == 6) "${rawCode.substring(0, 3)} ${rawCode.substring(3)}" else rawCode
-                textPairingCode.text = "🔑 Pair Code: $formattedCode"
+                val secsLeft = tvRemoteServer?.getSecondsUntilQrRefresh() ?: 60
+                textPairingCode.text = "🔄 QR refreshes in ${secsLeft}s"
                 textPairingCode.visibility = View.VISIBLE
                 if (qrUrl != null && baseUrl != null) {
                     textUrl.text = baseUrl
-                    val bmp = QrCodeUtil.generateQrBitmap(qrUrl, 480)
-                    if (bmp != null) {
-                        imgQr.setImageBitmap(bmp)
-                        imgQr.alpha = 1.0f
+                    if (qrUrl != lastRenderedQrUrl) {
+                        val bmp = QrCodeUtil.generateQrBitmap(qrUrl, 480)
+                        if (bmp != null) {
+                            imgQr.setImageBitmap(bmp)
+                            imgQr.alpha = 1.0f
+                            lastRenderedQrUrl = qrUrl
+                        }
                     }
                 } else {
                     textUrl.text = "Connect TV to Wi-Fi to enable Remote"
                 }
                 val lockedBy = tvRemoteServer?.getLockedClientName()
-                val pairedSummary = if (pairedMap.isNotEmpty()) " • Paired: ${pairedMap.values.joinToString(", ")}" else ""
                 if (!lockedBy.isNullOrEmpty()) {
-                    textLockStatus.text = "🔒 Linked: $lockedBy$pairedSummary"
+                    textLockStatus.text = "🔒 Linked: $lockedBy"
                     textLockStatus.setTextColor(0xFFFBBF24.toInt())
                     btnKickClient.visibility = View.VISIBLE
                 } else if (pairedMap.isNotEmpty()) {
-                    textLockStatus.text = "✅ Paired (${pairedMap.size}): ${pairedMap.values.joinToString(", ")}"
+                    textLockStatus.text = "✅ Paired: ${pairedMap.values.joinToString(", ")}"
                     textLockStatus.setTextColor(0xFF34D399.toInt())
                     btnKickClient.visibility = View.GONE
                 } else {
-                    textLockStatus.text = "🔓 No paired phones yet (Scan QR or enter code)"
+                    textLockStatus.text = "📷 Open 7Reels Mobile → Tap 'Scan QR' (same Wi-Fi)"
                     textLockStatus.setTextColor(0xFF9CA3AF.toInt())
                     btnKickClient.visibility = View.GONE
                 }
@@ -1018,6 +1022,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 tvRemoteServer?.stop()
                 tvRemoteServer = null
+                lastRenderedQrUrl = null
                 btnToggleRemote.text = "🔴 Remote Access: OFF"
                 btnToggleRemote.setTextColor(0xFFF87171.toInt())
                 textUrl.text = "Remote connection disabled on this TV"
@@ -1030,7 +1035,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val qrTicker = object : Runnable {
+            override fun run() {
+                if (dialog.isShowing) {
+                    refreshDialogUi()
+                    qrRefreshHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+
         refreshDialogUi()
+        dialog.setOnDismissListener {
+            qrRefreshHandler.removeCallbacks(qrTicker)
+        }
 
         btnToggleRemote.setOnClickListener {
             val nextEnabled = !AppPreferences.isRemoteServerEnabled(this)
@@ -1065,6 +1082,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+        qrRefreshHandler.postDelayed(qrTicker, 1000L)
         btnToggleRemote.requestFocus()
     }
 
