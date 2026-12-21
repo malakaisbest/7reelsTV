@@ -1288,8 +1288,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        webView.onResume()
-        if (currentAppMode == AppPreferences.MODE_NATIVE && browseContainer.visibility == View.VISIBLE) {
+        if (::webView.isInitialized) {
+            webView.onResume()
+        }
+        if (currentAppMode == AppPreferences.MODE_NATIVE && ::browseContainer.isInitialized && browseContainer.visibility == View.VISIBLE) {
             startAutoRotateTimer()
             refreshContinueWatching()
         }
@@ -1300,14 +1302,18 @@ class MainActivity : AppCompatActivity() {
         stopAutoRotateTimer()
         saveCurrentEstimatedProgress()
         playbackProgressHandler.removeCallbacks(playbackProgressRunnable)
-        webView.onPause()
+        if (::webView.isInitialized) {
+            webView.onPause()
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         stopAutoRotateTimer()
         tvRemoteServer?.stop()
-        webView.destroy()
+        if (::webView.isInitialized) {
+            webView.destroy()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1319,7 +1325,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (::webView.isInitialized) {
+            webView.saveState(outState)
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1328,7 +1336,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Reset 5s auto-rotate timer on any user remote input
-        if (currentAppMode == AppPreferences.MODE_NATIVE && browseContainer.visibility == View.VISIBLE) {
+        if (currentAppMode == AppPreferences.MODE_NATIVE && ::browseContainer.isInitialized && browseContainer.visibility == View.VISIBLE) {
             resetAutoRotateTimer()
         }
 
