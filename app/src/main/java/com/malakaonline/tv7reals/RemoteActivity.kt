@@ -235,6 +235,7 @@ class RemoteActivity : AppCompatActivity() {
 
     private fun launchQrScanner() {
         val options = ScanOptions().apply {
+            setCaptureActivity(PortraitCaptureActivity::class.java)
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             setPrompt("Scan the QR code shown on your 7Reels TV")
             setBeepEnabled(true)
