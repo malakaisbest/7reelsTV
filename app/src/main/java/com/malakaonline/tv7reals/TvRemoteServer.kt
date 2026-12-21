@@ -22,6 +22,7 @@ interface TvRemoteListener {
     fun onRemoteOpenMovie(movie: MovieItem, autoPlay: Boolean)
     fun onRemoteControlAction(action: String)
     fun onRemoteStatusRequest(): JSONObject
+    fun onRemoteClientPaired(clientName: String, clientId: String)
 }
 
 class TvRemoteServer(
@@ -418,6 +419,7 @@ class TvRemoteServer(
                         }
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid, cname)
                         if (ok) {
+                            listener.onRemoteClientPaired(ownerName ?: cname, cid)
                             val resp = JSONObject().apply {
                                 put("ok", true)
                                 put("tvId", tvId)
@@ -460,6 +462,7 @@ class TvRemoteServer(
                         }
                         val (ok, ownerName) = tryAcquireOrValidateLock(cid, cname)
                         if (ok) {
+                            listener.onRemoteClientPaired(ownerName ?: cname, cid)
                             val resp = JSONObject().apply {
                                 put("ok", true)
                                 put("tvId", tvId)

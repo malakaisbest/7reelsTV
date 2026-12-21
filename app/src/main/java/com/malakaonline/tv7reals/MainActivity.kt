@@ -79,6 +79,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDetailsUpdateBadge: Button
     private var latestUpdateInfo: AppUpdateInfo? = null
     private var tvRemoteServer: TvRemoteServer? = null
+    private var qrRemoteDialog: AlertDialog? = null
+    private var qrRemoteLockStatusView: TextView? = null
 
     // Movie Details Screen Views
     private lateinit var detailsBackdrop: ImageView
@@ -884,6 +886,24 @@ class MainActivity : AppCompatActivity() {
                     put("durationSeconds", estimatedDuration)
                 }
             }
+
+            override fun onRemoteClientPaired(clientName: String, clientId: String) {
+                runOnUiThread {
+                    val shortId = clientId.take(8)
+                    val msg = "✅ Connected to $clientName ($shortId)"
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    qrRemoteLockStatusView?.text = msg
+                    qrRemoteLockStatusView?.setTextColor(0xFF34D399.toInt())
+                    val activeDialog = qrRemoteDialog
+                    if (activeDialog != null && activeDialog.isShowing) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            try {
+                                if (activeDialog.isShowing) activeDialog.dismiss()
+                            } catch (_: Exception) {}
+                        }, 1500L)
+                    }
+                }
+            }
         })
         tvRemoteServer?.start()
     }
@@ -1045,8 +1065,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshDialogUi()
+        qrRemoteDialog = dialog
+        qrRemoteLockStatusView = textLockStatus
         dialog.setOnDismissListener {
             qrRefreshHandler.removeCallbacks(qrTicker)
+            if (qrRemoteDialog === dialog) {
+                qrRemoteDialog = null
+                qrRemoteLockStatusView = null
+            }
         }
 
         btnToggleRemote.setOnClickListener {
